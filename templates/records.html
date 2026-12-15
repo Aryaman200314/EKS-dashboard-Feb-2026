@@ -1,0 +1,24 @@
+<div class="panel wide records">
+  <div class="toolbar"><h2>{{ title }} <span class="counter">{{ rows|length }}</span></h2>
+    {% if rows %}<input type="search" placeholder="Filter…" aria-label="Filter {{ title }}" data-filter>{% endif %}
+  </div>
+  {% if rows %}
+  <div class="scroll" tabindex="0" role="region" aria-label="{{ title }}">
+    <table aria-label="{{ title }}">
+      <thead><tr>{% for heading in headers %}<th scope="col">{{ heading }}</th>{% endfor %}
+        {% if title == 'Node groups' and can_upgrade and configured %}<th scope="col">Action</th>{% endif %}
+      </tr></thead>
+      <tbody>{% for row in rows %}<tr>
+        {% for key in fields %}
+          {% set value = row[key] %}
+          <td>{% if key == 'status' %}{{ status(value) }}{% elif value is sequence and value is not string %}{{ value|join(', ') or '—' }}{% elif key == 'createdAt' and value %}{{ value[:10] }}{% else %}{{ value if value or value == 0 else '—' }}{% endif %}</td>
+        {% endfor %}
+        {% if title == 'Node groups' and can_upgrade and configured %}
+          <td>{% if row.status == 'ACTIVE' and 'nodegroups_data' not in c.unavailable %}<button data-upgrade="{{ row.name }}">Upgrade</button>{% else %}Unavailable{% endif %}</td>
+        {% endif %}
+      </tr>{% endfor %}</tbody>
+    </table>
+  </div>
+  <div class="page"></div>
+  {% else %}{{ empty('No records in this snapshot.') }}{% endif %}
+</div>

@@ -1,0 +1,58 @@
+name: Dashboard checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - run: python -m pip install -r requirements.txt -r requirements-dev.txt
+      - run: python -m pip check
+      - run: python -m playwright install --with-deps chromium
+      - run: npm install --prefix .venv/accessibility --ignore-scripts --no-audit --no-fund axe-core@4.11.1
+      - run: python -m ruff check . && python -m ruff format --check .
+      - run: node --check static/dashboard.js && node --check static/detail.js
+      - run: python -m pytest -q
+      - run: python benchmark.py
+      - name: Verify demo container
+        run: |
+          docker compose config --quiet
+          docker compose up --build --detach --wait --wait-timeout 120
+          curl --fail --silent http://127.0.0.1:8000/readyz
+          curl --fail --silent http://127.0.0.1:8000/ -o "$RUNNER_TEMP/demo.html"
+          grep -q 'Fleet overview' "$RUNNER_TEMP/demo.html"
+      - name: Verify non-demo database startup without AWS or persistent storage
+        run: |
+          docker run --rm -i --network none --env-file .env.example -e DASHBOARD_DEMO=false \
+            "$(docker compose images -q dashboard)" python - <<'PY'
+          import asyncio, os, secrets
+          from pathlib import Path
+          os.environ["DASHBOARD_VIEWER_PASSWORD"] = secrets.token_urlsafe()
+          from app import app, config, database, ready
+
+          async def check():
+              assert os.getuid() == 10001
+              assert not config.DEMO and not config.ROLES
+              async with app.router.lifespan_context(app):
+                  assert Path("/data/eks_dashboard.db").is_file()
+                  with database.SessionLocal() as db:
+                      assert ready(db) == {"status": "ready"}
+
+          asyncio.run(check())
+          PY
+      - if: always()
+        run: docker compose down

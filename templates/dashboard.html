@@ -1,134 +1,134 @@
 {% extends "base.html" %}
-
-{% block title %}EKS Dashboard Overview{% endblock %}
-{% block page_title %}Dashboard Overview{% endblock %}
-
-{% block head_extra %}
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@3.9.1/dist/chart.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
-{% endblock %}
-
+{% set title = 'Fleet overview' if overview else 'Clusters' %}
+{% block title %}{{ title }}{% endblock %}
+{% block heading_text %}{{ title }}{% endblock %}
 {% block content %}
-    <p class="page-subtitle">
-        An interactive fleet-wide overview of your Amazon EKS clusters.
-    </p>
-
-    {% if errors %}
-        <div class="error-message-box">
-            <strong>Data Fetching Errors:</strong>
-            <ul>
-                {% for error_msg in errors %}
-                    <li>{{ error_msg }}</li>
-                {% endfor %}
-            </ul>
-        </div>
-    {% endif %}
-
-    <h3 class="section-title">Fleet Summary</h3>
-   
-    <div class="quick-info-grid">
-         <div class="info-box"><div class="icon-bg"><i data-feather="server"></i></div><div><div class="value count-up" data-target="{{ quick_info.total_clusters | default(0) }}">0</div><div class="label">Total Clusters</div></div></div>
-         <div class="info-box"><div class="icon-bg"><i data-feather="activity"></i></div><div><div class="value count-up" data-target="{{ quick_info.clusters_with_health_issues | default(0) }}">0</div><div class="label">With Health Issues</div></div></div>
-         <div class="info-box"><div class="icon-bg"><i data-feather="tool"></i></div><div><div class="value count-up" data-target="{{ quick_info.clusters_with_upgrade_insights_attention | default(0) }}">0</div><div class="label">Upgrade Attention</div></div></div>
-         <div class="info-box"><div class="icon-bg"><i data-feather="calendar"></i></div><div><div class="value count-up" data-target="{{ quick_info.clusters_nearing_eol_90_days | default(0) }}">0</div><div class="label">Nearing EOL (90d)</div></div></div>
-         <div class="info-box"><div class="icon-bg"><i data-feather="briefcase"></i></div><div><div class="value count-up" data-target="{{ quick_info.accounts_running_kubernetes_clusters | default(0) }}">0</div><div class="label">Active Accounts</div></div></div>
+{% if not clusters %}
+<section class="panel blank">
+  {{ icon('layers') }}
+  <h2>No clusters in inventory</h2>
+  <p>{{ 'Refresh to collect clusters from your configured AWS accounts.' if can_sync else 'Ask your administrator to configure AWS accounts and run a refresh.' }}</p>
+</section>
+{% else %}
+{% if overview %}
+<section class="panel stats" aria-label="Fleet summary">
+  {% for label,value,symbol,color,link in [
+    ('Total clusters',summary.total,'layers','blue',''),
+    ('Health issues',summary.health.HAS_ISSUES,'heart','red','health=HAS_ISSUES'),
+    ('Upgrade attention',summary.attention,'upgrade','amber','support=attention'),
+    ('EOL within 90 days',summary.near,'calendar','purple','support=Ends+soon'),
+    ('AWS accounts',summary.accounts|length,'accounts','teal','')] %}
+    <a href="/clusters{% if link %}?{{ link }}{% endif %}">
+      <span class="tile {{ color }}">{{ icon(symbol) }}</span>
+      <span>{{ label }}<strong>{{ value }}</strong></span>
+    </a>
+  {% endfor %}
+</section>
+<div class="charts">
+  <section class="panel">
+    <h2>Cluster health</h2>
+    <div class="donut-box">
+      {% set pct = summary.health.HEALTHY*100/summary.total %}
+      <div class="donut">
+        <svg viewBox="0 0 120 120" aria-hidden="true">
+          <circle cx="60" cy="60" r="51" pathLength="100" class="track"/>
+          {% set offset = namespace(n=0) %}
+          {% for key in ['HEALTHY','HAS_ISSUES','UNKNOWN'] %}
+            {% set share = 100*summary.health[key]/summary.total %}
+            {% if share %}
+            <circle cx="60" cy="60" r="51" pathLength="100" class="{{ key }}" stroke-dasharray="{{ share - ([share/12,0.55]|min if share < 100 else 0) }} 100" stroke-dashoffset="{{ -offset.n }}"/>
+            {% set offset.n=offset.n+share %}
+            {% endif %}
+          {% endfor %}
+        </svg>
+        <span><strong>{{ (pct+0.5)|int }}%</strong>Healthy</span>
+      </div>
+      <div class="legend">{% for key,label in [('HEALTHY','Healthy'), ('HAS_ISSUES','With issues'),('UNKNOWN','Unknown')] %}
+        <a href="/clusters?health={{ key }}"><i class="{{ key }}"></i>{{ label }}<b>{{ summary.health[key] }}</b></a>
+      {% endfor %}</div>
     </div>
-
-    <div class="widget-grid-dynamic">
-        <div class="widget">
-            <div class="widget-header">
-                <h2><i data-feather="briefcase"></i>Clusters by Account</h2>
-            </div>
-            <div class="widget-content"><div class="chart-container"><canvas id="accountChart"></canvas></div></div>
-        </div>
-        <div class="widget">
-            <div class="widget-header">
-                <h2><i data-feather="globe"></i>Clusters by Region</h2>
-            </div>
-            <div class="widget-content"><div class="chart-container"><canvas id="regionChart"></canvas></div></div>
-        </div>
-        <div class="widget"><div class="widget-header"><h2><i data-feather="git-commit"></i>Clusters by Kubernetes Version</h2></div><div class="widget-content"><div class="chart-container"><canvas id="versionChart"></canvas></div></div></div>
-        <div class="widget"><div class="widget-header"><h2><i data-feather="heart"></i>Cluster Health Status</h2></div><div class="widget-content"><div class="chart-container"><canvas id="healthStatusChart"></canvas></div></div></div>
-        <!-- <div class="widget"><div class="widget-header"><h2><i data-feather="shield"></i>Access Configuration</h2></div><div class="widget-content"><div class="chart-container"><canvas id="accessConfigChart"></canvas></div></div></div> -->
+  </section>
+  <section class="panel">
+    <h2>Kubernetes versions</h2>
+    <div class="columns">
+      {% for version,count in summary.versions|dictsort %}
+        <a href="/clusters?version={{ version|urlencode }}">
+          <svg viewBox="0 0 48 146" aria-hidden="true">
+            {% set height = 110*count/(summary.versions.values()|max) %}
+            <rect x="4" width="40" height="{{ height }}" y="{{ 146-height }}" rx="4"/>
+            <text x="24" y="{{ 136-height }}" text-anchor="middle">{{ count }}</text>
+          </svg>
+          {{ version }}<span class="sr">, {{ count }} clusters</span>
+        </a>
+      {% endfor %}
     </div>
-{% endblock %}
-
-{% block scripts_extra %}
-    <script>
-        const allClusters = {{ clusters | tojson | safe if clusters else [] }};
-        let charts = {};
-
-        function renderChart(canvasId, type, data) {
-            const widgetContent = document.getElementById(canvasId).closest('.widget-content');
-            if (charts[canvasId]) charts[canvasId].destroy();
-            const labels = Object.keys(data).sort();
-            const values = labels.map(label => data[label]);
-
-            if (values.length === 0) {
-                 widgetContent.innerHTML = `<div class="chart-container"><canvas id="${canvasId}"></canvas><p class="text-muted" style="text-align:center; padding: 4rem 0;">No data to display.</p></div>`;
-                 return;
-            }
-
-            const newCtx = document.getElementById(canvasId).getContext('2d');
-            const chartColors = ['#0D6EFD', '#6f42c1', '#198754', '#fd7e14', '#ffc107', '#0dcaf0', '#d63384'];
-            const healthStatusColors = {'HEALTHY': '#198754', 'HAS_ISSUES': '#FFC107', 'UNKNOWN': '#ADB5BD'};
-            let datasetOptions = type === 'bar' ? { backgroundColor: chartColors[0] } : { backgroundColor: canvasId === 'healthStatusChart' ? labels.map(l => healthStatusColors[l] || '#6C757D') : chartColors, borderColor: 'var(--surface-color)', borderWidth: 3 };
-            const baseOptions = { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: type === 'doughnut', position: 'right', labels: { color: 'var(--text-secondary)' } }, tooltip: { backgroundColor: 'var(--text-primary)', titleColor: 'var(--text-secondary)', bodyColor: 'var(--text-primary)', bodyFont: { weight: 'bold' }, borderColor: 'var(--border-color)', borderWidth: 1 }}};
-            const barOptions = { ...baseOptions, scales: { x: { ticks: { color: 'var(--text-secondary)' }, grid: { display: false } }, y: { ticks: { color: 'var(--text-secondary)', precision: 0 }, grid: { color: 'var(--border-color)' } } }};
-            charts[canvasId] = new Chart(newCtx, { type: type, data: { labels: labels, datasets: [{ label: 'Clusters', data: values, ...datasetOptions }] }, options: type === 'bar' ? barOptions : baseOptions });
-        }
-
-        function updateAllCharts(data) {
-            const accountCounts = data.reduce((acc, c) => { acc[c.account_id] = (acc[c.account_id] || 0) + 1; return acc; }, {});
-            const regionCounts = data.reduce((acc, c) => { acc[c.region] = (acc[c.region] || 0) + 1; return acc; }, {});
-            const versionCounts = data.reduce((acc, c) => { acc[c.version] = (acc[c.version] || 0) + 1; return acc; }, {});
-            const healthCounts = data.reduce((acc, c) => { acc[c.health_status_summary] = (acc[c.health_status_summary] || 0) + 1; return acc; }, {});
-            const accessConfigCounts = data.reduce((acc, c) => { acc[c.access_config_summary] = (acc[c.access_config_summary] || 0) + 1; return acc; }, {});
-            renderChart('accountChart', 'bar', accountCounts);
-            renderChart('regionChart', 'bar', regionCounts);
-            renderChart('versionChart', 'bar', versionCounts);
-            renderChart('healthStatusChart', 'doughnut', healthCounts);
-            renderChart('accessConfigChart', 'doughnut', accessConfigCounts);
-        }
-
-        function setCounterValues() {
-            console.log('Setting counter values directly...');
-            
-            // Get the values from the debug box or use the template values
-            const counters = document.querySelectorAll('.count-up');
-            console.log('Found', counters.length, 'counters');
-            
-            counters.forEach((el, index) => {
-                const targetValue = el.getAttribute('data-target');
-                console.log(`Counter ${index + 1}: target="${targetValue}"`);
-                
-                if (targetValue && targetValue !== '0') {
-                    el.innerText = targetValue;
-                    console.log(`Set counter ${index + 1} to ${targetValue}`);
-                }
-            });
-        }
-
-        // Try multiple approaches to ensure it works
-        function initializeCounters() {
-            console.log('Initializing counters...');
-            setCounterValues();
-        }
-
-        // Run immediately when script loads
-        initializeCounters();
-
-        // Also run when DOM is ready
-        document.addEventListener('DOMContentLoaded', () => {
-            console.log('DOM loaded, initializing counters again...');
-            updateAllCharts(allClusters);
-            initializeCounters();
-        });
-
-        // Fallback after a delay
-        setTimeout(() => {
-            console.log('Fallback: Setting counter values...');
-            setCounterValues();
-        }, 1000);
-    </script>
+  </section>
+  <section class="panel">
+    <div class="chart-title"><h2>Distribution</h2>
+      <div class="segments"><button aria-pressed="true" data-split="region">Region</button><button aria-pressed="false" data-split="account">Account</button></div>
+    </div>
+    {% for kind,items in [('region',summary.regions),('account',summary.accounts)] %}
+    <div class="ranking" id="{{ kind }}-chart" {% if kind != 'region' %}hidden{% endif %}>
+      {% for name,count in items.most_common() %}
+      <a href="/clusters?{{ kind }}={{ name|urlencode }}"><span>{{ name }}</span>
+        <svg viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect class="rail" width="100" height="6" rx="2"/><rect width="{{ 100*count/(items.values()|max) }}" height="6" rx="2"/></svg>
+        <b>{{ count }}</b></a>
+      {% endfor %}
+    </div>
+    {% endfor %}
+  </section>
+</div>
+{% endif %}
+<section class="panel inventory">
+  <div class="toolbar">
+    <h2>Cluster inventory <span class="counter" id="count">{{ summary.total }}</span></h2>
+    <div class="tools">
+      <label class="search">{{ icon('search') }}<input id="search" type="search" aria-label="Search clusters" placeholder="Search clusters…" maxlength="100"></label>
+      <button id="filters" aria-controls="options" aria-expanded="false">{{ icon('filter') }}Filters</button>
+      {% if overview %}<a class="view" href="/clusters">View all {{ icon('arrow') }}</a>{% endif %}
+    </div>
+  </div>
+  <div id="options" hidden>
+    {% for field,label,values in [('account','Account',summary.accounts|sort),('region','Region',summary.regions|sort),('version','Version',summary.versions|sort),('health','Health',{'HEALTHY':'Healthy','HAS_ISSUES':'With issues','UNKNOWN':'Unknown'}),('support','Support',{'attention':'Needs attention','Standard':'Standard','Extended':'Extended','Ends soon':'Ends within 90 days','Ended':'Ended','Unknown':'Unknown'}),('status','Status',clusters|map(attribute='status')|unique|sort)] %}
+      <label>{{ label }}<select name="{{ field }}"><option value="">All</option>{% for value in values %}<option value="{{ value }}">{{ values[value] if values is mapping else value }}</option>{% endfor %}</select></label>
+    {% endfor %}
+    <button class="link reset">Reset</button>
+  </div>
+  <div class="scroll">
+    <table id="fleet" data-size="{{ 6 if overview else 20 }}" aria-label="Cluster inventory">
+      <thead><tr>{% for field,label in [('name','Cluster name'),('status','Status'),('account','Account ID'),('region','Region'),('version','Version'),('health','Health'),('support','Support'),('updated','Updated')] %}
+        <th scope="col" class="col-{{ field }}"><button data-sort="{{ field }}">{{ label }} {{ icon('sort') }}</button></th>
+      {% endfor %}<th><span class="sr">Details</span></th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+  <script id="fleet-data" type="application/json">{{ inventory|tojson }}</script>
+  <template id="fleet-row">
+    <tr>
+      <th scope="row">
+        <a>{{ icon('kube') }} <span></span></a>
+        <small class="compact-id"></small>
+        <small class="compact-state"></small>
+      </th>
+      <td><span class="badge"><i></i><span></span></span></td>
+      <td class="col-account"></td><td class="col-region"></td>
+      <td class="col-version"><span class="version"></span></td>
+      <td class="col-health">
+        <span class="good" hidden>{{ icon('check') }}Healthy</span>
+        <span class="bad" hidden>{{ icon('alert') }}Issues</span>
+      </td>
+      <td class="col-support"></td>
+      <td class="col-updated"></td>
+      <td><a>{{ icon('right') }}</a></td>
+    </tr>
+  </template>
+  <noscript>
+    <ul>{% for c in clusters %}
+      <li><a href="/clusters/{{ c.account_id }}/{{ c.region }}/{{ c.name|urlencode }}">{{ c.name }} · {{ c.account_id }} · {{ c.region }}</a></li>
+    {% endfor %}</ul>
+  </noscript>
+  <p id="no-results" class="empty" hidden>No clusters match your search. <button class="link reset">Clear filters</button></p>
+  <footer><span id="range" role="status"></span><div><button id="prev" aria-label="Previous page">{{ icon('left') }}</button><button id="next" aria-label="Next page">{{ icon('right') }}</button></div></footer>
+</section>
+{% endif %}
 {% endblock %}

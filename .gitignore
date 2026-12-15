@@ -89,3 +89,17 @@ aws/
 # Custom Project Files
 migrate_db.py
 test_new_db.py
+
+# Local runtimes, config variants and development tooling
+.venv/
+dashboard_env/
+dashboard/
+eks/
+.env.*
+!.env.example
+*.db-*
+*.sqlite-*
+.ruff_cache/
+node_modules/
+*.pem
+*.key

@@ -1,0 +1,8 @@
+services:
+  dashboard:
+    build: .
+    environment:
+      DASHBOARD_DEMO: "true"
+    ports:
+      - "127.0.0.1:8000:8000"
+    stop_grace_period: 90s

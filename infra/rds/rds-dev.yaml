@@ -1,0 +1,125 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  Development PostgreSQL for the EKS dashboard. Uses an existing VPC,
+  private subnets, and a security group belonging to an approved client
+  such as a Systems Manager tunnel host. Creates no public database endpoint.
+
+Parameters:
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: Existing VPC containing the database subnets and approved client.
+  PrivateSubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: At least two private subnets in different Availability Zones in the VPC.
+  ClientSecurityGroupId:
+    Type: AWS::EC2::SecurityGroup::Id
+    Description: Existing security group attached to the approved SSM tunnel host or application.
+  PostgreSQLVersion:
+    Type: String
+    AllowedPattern: '[0-9]+\.[0-9]+(\.[0-9]+)?(-R[0-9]+)?'
+    Description: Exact supported engine version, verified in the selected AWS Region before deployment.
+  InstanceClass:
+    Type: String
+    Default: db.t4g.micro
+    AllowedValues:
+      - db.t4g.micro
+      - db.t4g.small
+    Description: Development sizing; verify regional engine/class availability and pricing first.
+  DatabaseName:
+    Type: String
+    Default: eksdashboard
+    AllowedPattern: '[a-z][a-z0-9]{0,62}'
+  ProtectDatabase:
+    Type: String
+    Default: 'true'
+    AllowedValues: ['true', 'false']
+    Description: Set false in a deliberate stack update before deleting the database.
+
+Conditions:
+  DatabaseDeletionProtected: !Equals [!Ref ProtectDatabase, 'true']
+
+Resources:
+  DatabaseSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: Private subnets for the EKS dashboard development database.
+      SubnetIds: !Ref PrivateSubnetIds
+      Tags:
+        - Key: Application
+          Value: eks-dashboard
+        - Key: Environment
+          Value: development
+
+  DatabaseSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: PostgreSQL access from the approved client security group only.
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - Description: PostgreSQL from the approved client.
+          IpProtocol: tcp
+          FromPort: 5432
+          ToPort: 5432
+          SourceSecurityGroupId: !Ref ClientSecurityGroupId
+      Tags:
+        - Key: Application
+          Value: eks-dashboard
+        - Key: Environment
+          Value: development
+
+  DatabaseParameterGroup:
+    Type: AWS::RDS::DBParameterGroup
+    Properties:
+      Description: Require encrypted PostgreSQL connections.
+      Family: !Join ['', ['postgres', !Select [0, !Split ['.', !Ref PostgreSQLVersion]]]]
+      Parameters:
+        rds.force_ssl: '1'
+
+  Database:
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
+    Properties:
+      Engine: postgres
+      EngineVersion: !Ref PostgreSQLVersion
+      EngineLifecycleSupport: open-source-rds-extended-support-disabled
+      DBInstanceClass: !Ref InstanceClass
+      DBName: !Ref DatabaseName
+      MasterUsername: dashboardadmin
+      ManageMasterUserPassword: true
+      DBSubnetGroupName: !Ref DatabaseSubnetGroup
+      DBParameterGroupName: !Ref DatabaseParameterGroup
+      VPCSecurityGroups:
+        - !GetAtt DatabaseSecurityGroup.GroupId
+      Port: '5432'
+      PubliclyAccessible: false
+      MultiAZ: false
+      StorageType: gp3
+      AllocatedStorage: '20'
+      MaxAllocatedStorage: 50
+      StorageEncrypted: true
+      BackupRetentionPeriod: 3
+      CopyTagsToSnapshot: true
+      AutoMinorVersionUpgrade: true
+      AllowMajorVersionUpgrade: false
+      DeletionProtection: !If [DatabaseDeletionProtected, true, false]
+      Tags:
+        - Key: Application
+          Value: eks-dashboard
+        - Key: Environment
+          Value: development
+
+Outputs:
+  DatabaseIdentifier:
+    Value: !Ref Database
+  DatabaseEndpoint:
+    Value: !GetAtt Database.Endpoint.Address
+  DatabasePort:
+    Value: !GetAtt Database.Endpoint.Port
+  DatabaseName:
+    Value: !Ref DatabaseName
+  MasterSecretArn:
+    Description: Reference to the RDS-managed admin secret, not the password itself.
+    Value: !GetAtt Database.MasterUserSecret.SecretArn
+  DatabaseSecurityGroupId:
+    Value: !GetAtt DatabaseSecurityGroup.GroupId

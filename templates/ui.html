@@ -1,0 +1,39 @@
+{% macro icon(name) -%}<svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#i-{{ name }}"/></svg>{%- endmacro %}
+
+{% macro symbols() %}
+<svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs>
+<g id="i-overview"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></g>
+<g id="i-cluster"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5"/></g>
+<g id="i-layers"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></g>
+<g id="i-heart"><path d="M20 13c5-8-4-13-8-7C8 0-1 5 4 13l8 8 5-5M2 12h6l2-3 3 6 2-3h7"/></g>
+<g id="i-warn"><path d="M10.3 4a2 2 0 0 1 3.4 0l8 14a2 2 0 0 1-1.7 3H4a2 2 0 0 1-1.7-3zM12 9v4m0 4h.01"/></g>
+<g id="i-upgrade"><path d="M12 19V5m-6 6 6-6 6 6M5 2h14"/></g>
+<g id="i-calendar"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-14 5h4"/></g>
+<g id="i-accounts"><rect x="3" y="7" width="18" height="14" rx="2"/><path d="M8 7V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v3M3 12q9 4 18 0m-9 1v3"/></g>
+<g id="i-refresh"><path d="M20 10a8.3 8.3 0 0 0-14-4L3 9m0-6v6h6m-5 5a8.3 8.3 0 0 0 14 4l3-3m0 6v-6h-6"/></g>
+<g id="i-clock"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></g>
+<g id="i-search"><circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 5 5"/></g>
+<g id="i-filter"><path d="M3 6h5m4 0h9M3 17h10m4 0h4"/><circle cx="10" cy="6" r="2.2"/><circle cx="15" cy="17" r="2.2"/></g>
+<g id="i-right"><path d="m9 6 6 6-6 6"/></g>
+<g id="i-left"><path d="m15 6-6 6 6 6"/></g>
+<g id="i-arrow"><path d="M3 12h17m-6-6 6 6-6 6"/></g>
+<g id="i-check"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></g>
+<g id="i-alert"><circle cx="12" cy="12" r="9"/><path d="M12 7v5m0 4h.01"/></g>
+<g id="i-close"><path d="m6 6 12 12M6 18 18 6"/></g>
+<g id="i-moon"><path d="M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11Z"/></g>
+<g id="i-sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/></g>
+<g id="i-globe"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></g>
+<g id="i-sort"><path d="M8 4v16m-4-12 4-4 4 4m4-4v16m-4-4 4 4 4-4"/></g>
+<g id="i-kube"><path fill="currentColor" stroke="none" d="M12 0 22 5l2 10-6.5 8.5h-11L0 15 2 5Z"/><g stroke="white" stroke-width="1.35"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1.6"/><path transform="rotate(0 12 12)" d="M12 4v6.4"/><path transform="rotate(51.42857142857143 12 12)" d="M12 4v6.4"/><path transform="rotate(102.85714285714286 12 12)" d="M12 4v6.4"/><path transform="rotate(154.28571428571428 12 12)" d="M12 4v6.4"/><path transform="rotate(205.71428571428572 12 12)" d="M12 4v6.4"/><path transform="rotate(257.14285714285717 12 12)" d="M12 4v6.4"/><path transform="rotate(308.57142857142856 12 12)" d="M12 4v6.4"/></g></g>
+</defs></svg>
+{% endmacro %}
+
+{% macro timestamp(value) -%}
+{% if value %}<time datetime="{{ value.isoformat() }}Z" title="{{ value.strftime('%d %b %Y, %H:%M UTC') }}">{{ value.strftime('%d %b %Y, %H:%M UTC') }}</time>{% else %}No snapshot{% endif %}
+{%- endmacro %}
+
+{% macro status(value) -%}
+<span class="badge {{ 'green' if value in ['ACTIVE','Ready','Running'] else 'blue' if value in ['UPDATING','CREATING'] else 'amber' }}"><i></i>{{ (value or 'Unknown')|replace('_',' ')|title }}</span>
+{%- endmacro %}
+
+{% macro empty(message) %}<p class="empty">{{ message }}</p>{% endmacro %}
